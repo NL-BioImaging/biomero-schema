@@ -69,10 +69,12 @@ nav:
       - Import lifecycle: import-lifecycle.md
       - Remote shallower contracts: remote-shallower-contracts.md
       - Import-storage record, marker and pointer: persisted-files.md
+      - Image metadata in OMERO: image-metadata.md
       - Versioning and compatibility: versioning.md
   - Python API:
       - Workflow models: api/workflow.md
       - Zarr models: api/zarr.md
       - Import lifecycle models: api/imports.md
       - Remote shallower models: api/shallower.md
+      - Image metadata models: api/image-metadata.md
   - Contributing to the docs: contributing.md

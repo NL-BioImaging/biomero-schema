@@ -7,6 +7,18 @@ except PackageNotFoundError:
     __version__ = "unknown"
 
 from biomero_schema.models import BIOMERO_SCHEMA_VERSION
+from biomero_schema.image_metadata import (
+    IMAGE_ACQUISITION_NAMESPACE,
+    IMAGE_CORRELATION_NAMESPACE,
+    IMAGE_CRATE_NAMESPACE,
+    IMAGE_DERIVATION_NAMESPACE,
+    IMAGE_ISA_NAMESPACE,
+    IMAGE_LICENSE_NAMESPACE,
+    IMAGE_METADATA_SCHEMA,
+    ImageCrateMetadata,
+    RunOutputMetadata,
+    StoreMetadata,
+)
 from biomero_schema.imports import (
     IMPORT_OPTIONS_ENVELOPE_SCHEMA,
     IMPORT_STORAGE_FILENAME,
@@ -74,6 +86,16 @@ from biomero_schema.zarr import (
 __all__ = [
     "__version__",
     "BIOMERO_SCHEMA_VERSION",
+    "IMAGE_ACQUISITION_NAMESPACE",
+    "IMAGE_CORRELATION_NAMESPACE",
+    "IMAGE_CRATE_NAMESPACE",
+    "IMAGE_DERIVATION_NAMESPACE",
+    "IMAGE_ISA_NAMESPACE",
+    "IMAGE_LICENSE_NAMESPACE",
+    "IMAGE_METADATA_SCHEMA",
+    "ImageCrateMetadata",
+    "RunOutputMetadata",
+    "StoreMetadata",
     "IMPORT_OPTIONS_ENVELOPE_SCHEMA",
     "IMPORT_STORAGE_FILENAME",
     "IMPORT_STORAGE_FULL",

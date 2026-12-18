@@ -34,6 +34,10 @@ spellings. For where each `.biomero*` file lives and whether it is safe to
 delete, see the
 [BIOMERO file reference](https://nl-bioimaging.github.io/NL-BIOMERO/master/developer/biomero-files.html).
 
+`biomero_schema.image_metadata` translates the metadata in an image's
+RO-Crates into OMERO key-value maps; its namespaces, keys and limits are on
+[Image metadata in OMERO](../image-metadata.md).
+
 See [Remote shallower contracts](../remote-shallower-contracts.md) for the
 report and receipt formats. Deployment and scheduler settings belong to the
 services that perform and consume normalization, not to this package.

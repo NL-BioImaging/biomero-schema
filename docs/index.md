@@ -27,6 +27,7 @@ and are not additions to BILAYERS or OME-NGFF.
 | interpret `dataCode`, `instanceCode`, or another identity field | [Pixel identity](pixel-identity.md) |
 | request importer-owned shallowing | [Import lifecycle](import-lifecycle.md) |
 | exchange remote shallowing reports and receipts | [Remote shallower contracts](remote-shallower-contracts.md) |
+| read or write an image's crate metadata as OMERO key-value maps | [Image metadata in OMERO](image-metadata.md) |
 | integrate another BIOMERO service | [Versioning and compatibility](versioning.md) and the [Python API](api/zarr.md) |
 
 !!! warning "Experimental shallow-Zarr contracts"
