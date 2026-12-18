@@ -32,6 +32,8 @@ MAX_ANNOTATION_ENTRY_BYTES = 1024
 MAX_ANNOTATION_KEYS = 128
 PARAMETER_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 PARAMETER_NAME_MAX_LENGTH = 64
+# UTF-8 cannot encode a lone surrogate (JSON can hold one, e.g. "\ud800")
+LONE_SURROGATES = re.compile(r"[\ud800-\udfff]")
 OMITTED_KEY = "omitted"
 TRUNCATED_VALUE = "truncated ({size} bytes); see ro-crate-metadata.json"
 
@@ -242,6 +244,13 @@ class ImageCrateMetadata(ImageMetadataModel):
             run_output: The reader's ``run_output_metadata(folder, path)``, or None.
             input: The run input the caller matched to this output.
             workflow_id: BIOMERO's id of the workflow run.
+
+        Raises:
+            pydantic.ValidationError: (a ``ValueError``) when the reader's
+                output is malformed, e.g. ``license`` as a string or
+                ``correlation`` as None. No map of the object can then be
+                made; a caller that must not fail (such as an import) catches
+                it.
         """
         return cls(
             store=store, run_output=run_output, input=input, workflow_id=workflow_id
@@ -309,7 +318,11 @@ class ImageCrateMetadata(ImageMetadataModel):
 
 
 def numbered(key: str, number: int) -> str:
-    """The key of the *number*-th item of a list: the first is unnumbered."""
+    """The key of the *number*-th of a group of keys: the first is unnumbered.
+
+    Only groups are numbered (a metadata file with its model); a list of
+    single values repeats its key, so a key search finds every value.
+    """
     return key if number == 1 else f"{key}{number}"
 
 
@@ -356,8 +369,7 @@ def conversion_entries(derivation: Derivation) -> Entries:
         ("startTime", derivation.start_time),
         ("endTime", derivation.end_time),
     ]
-    for number, source in enumerate(derivation.sources, start=1):
-        entries.append((numbered("source", number), source))
+    entries += [("source", source) for source in derivation.sources]
     return entries
 
 
@@ -405,28 +417,31 @@ def correlation_step_entries(step: CorrelationStep) -> Entries:
 
 
 def correlation_image_entries(images: list[CorrelationImage]) -> Entries:
-    """One ``image.<role>`` entry per image; a repeated role is numbered."""
-    entries, role_counts = [], {}
+    """One ``image.<role>`` entry per image; a repeated role repeats the key."""
+    entries = []
     for image in images:
         role = image.role if image.role and PARAMETER_NAME_PATTERN.fullmatch(image.role) else None
-        key = f"image.{role}" if role else "image"
-        role_counts[key] = role_counts.get(key, 0) + 1
-        entries.append((numbered(key, role_counts[key]), image.reference()))
+        entries.append((f"image.{role}" if role else "image", image.reference()))
     return entries
 
 
 def parameter_entries(parameters: Mapping[Any, Any]) -> tuple[Entries, int]:
     """The ``param.<name>`` entries and the number of parameters skipped.
 
-    Nested sections are joined with dots (``param.<section>.<name>``); a name
-    that does not match ``PARAMETER_NAME_PATTERN`` is skipped and counted.
+    Nested sections are joined with dots (``param.<section>.<name>``). A
+    parameter is skipped and counted when its name does not match
+    ``PARAMETER_NAME_PATTERN``, repeats an earlier name (the first wins, e.g.
+    ``model.type`` and ``model: {type: ...}``), or its value is nested too
+    deeply to write as text.
     """
-    entries, skipped = [], 0
+    entries, names, skipped = [], set(), 0
     for name, value in flattened_parameters(parameters):
-        if PARAMETER_NAME_PATTERN.fullmatch(name):
-            entries.append((f"param.{name}", parameter_text(value)))
-        else:
+        text = parameter_text(value)
+        if not PARAMETER_NAME_PATTERN.fullmatch(name) or name in names or text is None:
             skipped += 1
+            continue
+        names.add(name)
+        entries.append((f"param.{name}", text))
     return entries, skipped
 
 
@@ -435,8 +450,9 @@ def flattened_parameters(
 ) -> Iterator[tuple[str, Any]]:
     """The leaf values of nested parameter sections, with dotted names.
 
-    A section whose name is already too long is not descended into: it counts
-    as one parameter, so deep nesting cannot exhaust the stack.
+    A section is descended into only while its name is shorter than
+    ``PARAMETER_NAME_MAX_LENGTH``, which bounds the depth; beyond that it is
+    one parameter, written as JSON (see :func:`parameter_text`).
     """
     for key, value in values.items():
         name = f"{prefix}{key}"
@@ -447,8 +463,11 @@ def flattened_parameters(
             yield name, value
 
 
-def parameter_text(value: Any) -> str:
-    """A parameter value as text: ISO dates, lowercase booleans, JSON lists."""
+def parameter_text(value: Any) -> Optional[str]:
+    """A parameter value as text: ISO dates, lowercase booleans, JSON lists.
+
+    None for a list or section nested too deeply to write.
+    """
     if isinstance(value, bool):
         return str(value).lower()
     if value is None:
@@ -457,7 +476,18 @@ def parameter_text(value: Any) -> str:
         return value.isoformat()
     if isinstance(value, (str, int, float)):
         return str(value)
-    return json.dumps(value, default=str, ensure_ascii=False)
+    try:
+        return json.dumps(value, default=str, ensure_ascii=False)
+    except RecursionError:
+        return None
+
+
+def storable_text(text: str) -> str:
+    """*text* without NUL, and with each lone surrogate replaced by U+FFFD.
+
+    OMERO stores map entries as PostgreSQL text in UTF-8, which holds neither.
+    """
+    return LONE_SURROGATES.sub("\ufffd", text.replace("\x00", ""))
 
 
 def bounded_value(key: str, value: str) -> str:
@@ -471,10 +501,15 @@ def bounded_value(key: str, value: str) -> str:
 def annotation_pairs(entries: Entries, omitted: int = 0) -> AnnotationPairs:
     """The map of the stated *entries*, bounded; empty when none is stated.
 
-    The map starts with ``schema``. Beyond ``MAX_ANNOTATION_KEYS`` keys, the
+    The map starts with ``schema``. Keys and values are made storable (see
+    :func:`storable_text`) before they are bounded. Beyond ``MAX_ANNOTATION_KEYS`` keys, the
     last entries are left out and counted, with *omitted*, in ``omitted``.
     """
-    stated = [(key, str(value)) for key, value in entries if value is not None]
+    stated = [
+        (storable_text(key), storable_text(str(value)))
+        for key, value in entries
+        if value is not None
+    ]
     if not stated:
         return []
     pairs = [("schema", str(IMAGE_METADATA_SCHEMA))]

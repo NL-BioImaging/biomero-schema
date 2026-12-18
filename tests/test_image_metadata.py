@@ -34,7 +34,7 @@ STORE = {
         "name": "Conversion to OME-Zarr",
         "software": {"name": "biomero-converter", "version": "0.10.2"},
         "start_time": "2026-01-03T09:00:00",
-        "sources": ["tile.czi"],
+        "sources": ["tile.czi", "tile2.czi"],
     },
     "metadata_files": [
         {
@@ -144,6 +144,7 @@ def test_conversion_derivation_map():
         ("softwareVersion", "0.10.2"),
         ("startTime", "2026-01-03T09:00:00"),
         ("source", "tile.czi"),
+        ("source", "tile2.czi"),
     ]
 
 
@@ -220,7 +221,7 @@ def test_correlation_map_numbers_steps():
     ]
 
 
-def test_correlation_repeated_or_unusable_roles():
+def test_correlation_repeated_roles_repeat_the_key():
     step = {"images": [{"role": "moving", "path": "a"}, {"role": "moving", "path": "b"},
                        {"role": "no role!", "path": "c"}, {"path": "d"}]}
 
@@ -228,9 +229,9 @@ def test_correlation_repeated_or_unusable_roles():
 
     assert pairs[1:] == [
         ("step1.image.moving", "a"),
-        ("step1.image.moving2", "b"),
+        ("step1.image.moving", "b"),
         ("step1.image", "c"),
-        ("step1.image2", "d"),
+        ("step1.image", "d"),
     ]
 
 
@@ -254,16 +255,38 @@ def test_unknown_keys_are_ignored():
     assert result == {IMAGE_LICENSE_NAMESPACE: [("schema", "1"), ("url", "https://example.org/l")]}
 
 
+def truncated(size):
+    return f"truncated ({size} bytes); see ro-crate-metadata.json"
+
+
 def test_long_value_is_replaced_with_its_size():
     long_name = "é" * MAX_ANNOTATION_ENTRY_BYTES
 
-    pairs = dict(annotations({"license": {"name": long_name, "url": "u" * 1019}})[
-        IMAGE_LICENSE_NAMESPACE
+    pairs = dict(annotations({"license": {"name": long_name}})[IMAGE_LICENSE_NAMESPACE])
+
+    assert pairs["name"] == truncated(2 * MAX_ANNOTATION_ENTRY_BYTES)
+
+
+def test_entry_limit_is_key_plus_value():
+    # "url" is 3 bytes: 3 + 1021 = 1024 is kept, 3 + 1022 = 1025 is not
+    kept = dict(annotations({"license": {"url": "u" * 1021}})[IMAGE_LICENSE_NAMESPACE])
+    over = dict(annotations({"license": {"url": "u" * 1022}})[IMAGE_LICENSE_NAMESPACE])
+    # "description" is 11 bytes: a value of 1020 bytes fits only without the key
+    with_key = dict(annotations({"derivation": {"description": "d" * 1020}})[
+        IMAGE_DERIVATION_NAMESPACE
     ])
 
-    assert pairs["name"] == f"truncated ({2 * MAX_ANNOTATION_ENTRY_BYTES} bytes); see ro-crate-metadata.json"
-    # "url" (3 bytes) plus 1019 bytes is within the limit; 1022 bytes would not be
-    assert pairs["url"] == "u" * 1019
+    assert kept["url"] == "u" * 1021
+    assert over["url"] == truncated(1022)
+    assert with_key["description"] == truncated(1020)
+
+
+def test_nul_and_lone_surrogates_are_made_storable():
+    store = {"license": {"name": "a\x00b", "url": "x\ud800y"}}
+
+    pairs = dict(annotations(store)[IMAGE_LICENSE_NAMESPACE])
+
+    assert pairs == {"schema": "1", "name": "ab", "url": "x\ufffdy"}
 
 
 def test_key_limit_counts_omitted_entries():
@@ -292,6 +315,32 @@ def test_skipped_parameters_and_key_limit_stay_within_the_limit():
 
     assert len(pairs) == MAX_ANNOTATION_KEYS
     assert pairs[-1] == ("omitted", "2")
+
+
+def test_repeated_parameter_names_keep_the_first():
+    parameters = {"model.type": 1, "model": {"type": 2}}
+
+    pairs = annotations(run_output={"parameters": parameters})[IMAGE_DERIVATION_NAMESPACE]
+
+    assert pairs[2:] == [("param.model.type", "1"), ("omitted", "1")]
+
+
+def test_deeply_nested_lists_and_sections_are_skipped():
+    # deeper than json.dumps can write on any supported Python
+    depth = 100_000
+    deep_list = value = []
+    for _ in range(depth):
+        value.append([])
+        value = value[0]
+    deep_section = value = {}
+    for _ in range(depth):
+        value["s"] = {}
+        value = value["s"]
+    parameters = {"list": deep_list, "a" * 64: deep_section, "ok": 1}
+
+    pairs = annotations(run_output={"parameters": parameters})[IMAGE_DERIVATION_NAMESPACE]
+
+    assert pairs[2:] == [("param.ok", "1"), ("omitted", "2")]
 
 
 def test_deep_parameter_sections_are_bounded():

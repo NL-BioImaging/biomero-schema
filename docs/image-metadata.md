@@ -29,7 +29,10 @@ for namespace, pairs in metadata.to_annotations().items():
 `to_annotations()` returns one ordered list of `(key, value)` string pairs per
 namespace that has metadata; a namespace the crates say nothing about has no
 map. Keys the reader returns that the models do not know are ignored, and a
-missing key leaves its entry out.
+missing key leaves its entry out. Malformed reader output (for example
+`license` as a string) raises `pydantic.ValidationError`; no map of that object
+can then be made, so a caller that must not fail, such as an import, catches
+it.
 
 ## Namespaces
 
@@ -46,9 +49,11 @@ Every map starts with `schema`, the version of these keys (currently `1`,
 `IMAGE_METADATA_SCHEMA`). Values are text; times are ISO 8601 as the crate
 states them.
 
-**Numbering.** Where a list has several items, the first item's key is
-unnumbered and the next ones carry their number: `source`, `source2`,
-`source3`; `metadataFile`, `metadataFile2`.
+**Repeated keys.** A map annotation is an ordered list that may repeat a key.
+A list of single values repeats its key (`source`, `source`), so a key search
+such as `source:tile.czi` finds every value. Only keys that belong together are
+numbered, so they stay paired: the second metadata file is `metadataFile2` with
+`metadataModel2`, and correlation steps are `step1.`, `step2.`.
 
 ### `biomero.metadata.acquisition`
 
@@ -78,7 +83,7 @@ attached crate.
 | `workflowId` | | BIOMERO's id of the run, when the caller gives it |
 | `software`, `softwareVersion`, `softwareUrl` | The converter | The software implementing the workflow |
 | `startTime`, `endTime` | Times of the conversion | Times of the run |
-| `source`, `source2`, … | Names of the files it is based on | |
+| `source` | Name of a file it is based on, once per file | |
 | `output` | | Path of this output in the run's crate |
 | `input` | | The run input this output was made from, when the caller matched one |
 | `inputCount` | | Number of run inputs, when no input was matched |
@@ -120,8 +125,8 @@ step's keys carry the prefix `step<n>.`, numbered from 1.
 | `step<n>.errorName`, `step<n>.error`, `step<n>.errorUnit`, `step<n>.errorUnitCode` | The error reported: its name, value, unit and unit code |
 | `step<n>.startTime`, `step<n>.endTime` | Times of the step |
 
-A role that is not a valid name (see the limits) gives `step<n>.image`; a
-repeated role is numbered (`step1.image.moving2`).
+A role that is not a valid name (see the limits) gives `step<n>.image`; images
+with the same role repeat the key.
 
 ### `biomero.metadata.ro-crate`
 
@@ -137,8 +142,11 @@ Crate content is untrusted input; the limits keep every map readable in OMERO.
 | Key plus value at most 1024 bytes in UTF-8 | `MAX_ANNOTATION_ENTRY_BYTES` | A longer value becomes `truncated (<N> bytes); see ro-crate-metadata.json`, where `<N>` is the value's size; the key stays |
 | At most 128 keys per map, `schema` included | `MAX_ANNOTATION_KEYS` | The last entries (in practice parameters, which come last) are left out; the last key, `omitted`, counts them |
 | Parameter names match `[A-Za-z0-9_.-]{1,64}` (the dotted name, without `param.`) | `PARAMETER_NAME_PATTERN` | Other parameters are skipped and counted in `omitted` |
+| Parameter names are unique | | A name that repeats an earlier one (e.g. `model.type: 1` and `model: {type: 2}`) is skipped and counted in `omitted`; the first wins |
+| Nesting is bounded | | Sections are joined into names only while the name is shorter than 64 characters; a deeper section is one parameter, its value written as JSON. A value nested too deeply to write is skipped and counted in `omitted` |
+| Text PostgreSQL can store | | NUL (U+0000) is removed from keys and values, and a lone surrogate (which UTF-8 cannot encode) becomes U+FFFD, before the other limits apply |
 
-`omitted` is present only when something was left out; it counts both reasons
+`omitted` is present only when something was left out; it counts every reason
 together. The left-out values are still in the attached crate.
 
 ## Compatibility

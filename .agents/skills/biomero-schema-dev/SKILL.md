@@ -50,7 +50,10 @@ These restate `docs/versioning.md`; do not weaken them.
 - Unknown or unverifiable pixel identity never permits discarding result pixels
   (`docs/versioning.md:23-24`).
 - Models forbid unknown fields (`extra="forbid"`, e.g. `src/biomero_schema/zarr.py:33`),
-  so an older reader may reject a new field. Remote report, batch report and
+  so an older reader may reject a new field. Exception:
+  `biomero_schema.image_metadata` ignores unknown fields on purpose, because
+  it validates crate-reader output that gains keys independently
+  (`docs/image-metadata.md`). Remote report, batch report and
   receipt contracts require an explicit version and are not upcast
   (`docs/versioning.md:28-39`).
 - Release order: because older readers can reject new fields, publish the
