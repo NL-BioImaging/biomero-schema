@@ -19,7 +19,8 @@ identity, import lifecycle, remote shallowing reports). Published to PyPI as
 
 - `src/biomero_schema/`: `models.py` (workflow descriptor), `adapters.py`
   (external formats to `WorkflowSchema`), `zarr.py`, `imports.py` (including
-  the import-storage record), `shallower.py`, `rfc8.py`, `cli.py`.
+  the import-storage record), `shallower.py`, `image_metadata.py` (crate
+  metadata as OMERO key-value maps), `rfc8.py`, `cli.py`.
 - `tests/`: pytest suite and example descriptors.
 - `docs/`, `mkdocs.yml`: MkDocs Material documentation (`docs/versioning.md`
   holds the compatibility rules).
